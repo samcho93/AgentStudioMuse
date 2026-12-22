@@ -6,14 +6,16 @@
 
 /* ============================== 핵심 로직 ============================== */
 
+/* 레이어 색상·태그라인·연결 라벨은 공간 버전과 동일하게 고정한다.
+   link = 이 카드와 다음 카드 사이의 연결 라벨 */
 const LAYERS = [
-  { key: 'llm',     name: 'LLM',     role: '추론·생성의 두뇌',        color: '#a78bfa' },
-  { key: 'harness', name: 'Harness', role: '실행 환경·컨텍스트·권한', color: '#60a5fa' },
-  { key: 'agent',   name: 'Agent',   role: '역할·오케스트레이션',     color: '#22d3ee' },
-  { key: 'skill',   name: 'Skill',   role: '재사용 절차·작업 규칙',   color: '#34d399' },
-  { key: 'tool',    name: 'Tool',    role: '함수·CLI·실행 도구',      color: '#fbbf24' },
-  { key: 'mcp',     name: 'MCP',     role: '외부 시스템 연결 서버',   color: '#f472b6' },
-  { key: 'connect', name: 'Connect', role: '계정·서비스 연결',        color: '#fb923c' },
+  { key: 'llm',     name: 'LLM',     role: '추론·생성의 두뇌',        color: '#f5b544', link: '실행' },
+  { key: 'harness', name: 'Harness', role: '실행 환경·컨텍스트·권한', color: '#38c8d8', link: '구동' },
+  { key: 'agent',   name: 'Agent',   role: '역할·오케스트레이션',     color: '#9a7bff', link: '절차' },
+  { key: 'skill',   name: 'Skill',   role: '재사용 절차·작업 규칙',   color: '#34c98e', link: '호출' },
+  { key: 'tool',    name: 'Tool',    role: '함수·CLI·실행 도구',      color: '#f2784b', link: '노출' },
+  { key: 'mcp',     name: 'MCP',     role: '외부 시스템 연결 서버',   color: '#e5639e', link: '연동' },
+  { key: 'connect', name: 'Connect', role: '계정·서비스 연결',        color: '#5b8def', link: '' },
 ];
 const LAYER_KEYS = LAYERS.map(l => l.key);
 
@@ -52,10 +54,12 @@ function analyzeTask(text) {
   return found;
 }
 
-function emptyLayer() { return { title: '', desc: '', items: [], custom: false, hint: '' }; }
+function emptyLayer() { return { title: '', desc: '', items: [], rationale: '', custom: false, hint: '' }; }
 function emptyLayers() { const o = {}; for (const k of LAYER_KEYS) o[k] = emptyLayer(); return o; }
 
-function layer(title, desc, items) { return { title, desc, items: items || [], custom: false, hint: '' }; }
+function layer(title, desc, items, rationale) {
+  return { title, desc, items: items || [], rationale: rationale || '', custom: false, hint: '' };
+}
 
 /**
  * 내장 추천 엔진: 작업 텍스트의 키워드를 분석해 7레이어 구성을 생성한다.
@@ -93,7 +97,10 @@ function recommendLayers(input, hint) {
       '추론 수준: ' + (complex || precise ? '높음 (단계별 계획 후 실행)' : '보통 (바로 실행, 막히면 계획 수립)'),
       '출력 언어: 한국어 (사용자 입력 언어에 맞춤)',
       a.doc || a.support ? '톤: 정확하고 간결하게, 근거 없는 단정 금지' : '불확실한 내용은 추정이라고 표시',
-    ]);
+    ],
+    (complex ? '작업에 복잡한 추론·판단이 포함되어 고성능 모델이 품질 차이를 만듭니다.'
+             : '작업 범위가 명확해 균형형 모델로 속도와 비용을 아낄 수 있습니다.') +
+    ' 목표 플랫폼(' + (PLATFORMS[platform] || PLATFORMS.claude).label + ')에 맞춘 선택입니다.');
 
   /* --- Harness --- */
   const harnessItems = [
@@ -109,7 +116,9 @@ function recommendLayers(input, hint) {
   const harness = layer(
     a.automation ? '스케줄 실행 하네스 (크론 + 로그 + 승인 게이트)' : '대화형 실행 하네스 (컨텍스트·메모리·승인 게이트)',
     'LLM이 안전하게 일할 수 있는 실행 환경입니다. 컨텍스트 주입, 권한 통제, 검증 루프를 담당합니다.',
-    harnessItems);
+    harnessItems,
+    (a.automation ? '주기 실행 작업이라 스케줄러와 실행 로그가 필요합니다. ' : '대화형 작업이라 컨텍스트·메모리 관리가 중심입니다. ') +
+    (a.risky ? '되돌리기 어려운 작업이 포함되어 승인 게이트를 뒀습니다.' : '쓰기·외부 전송에 승인 게이트를 둬 안전하게 운용합니다.'));
 
   /* --- Agent --- */
   const multi = a.count >= 3 || (a.code && a.doc) || (a.web && a.data);
@@ -125,7 +134,9 @@ function recommendLayers(input, hint) {
     multi ? '멀티 에이전트 (오케스트레이터 + 전문 서브에이전트)' : '단일 에이전트 + 자체 검토 단계',
     multi ? '작업 범위가 넓어 역할 분담이 품질과 속도에 유리합니다.'
           : '범위가 명확해 단일 에이전트가 단순하고 빠릅니다.',
-    agentItems);
+    agentItems,
+    multi ? '작업에 여러 성격의 일이 섞여 있어 조사·실행·검토를 나누는 편이 낫습니다.'
+          : '단일 흐름으로 처리 가능해 오케스트레이션 비용을 줄였습니다.');
 
   /* --- Skill --- */
   const skillItems = ['작업 절차 스킬: 입력 확인 → 실행 → 검증 → 보고의 표준 흐름'];
@@ -138,7 +149,8 @@ function recommendLayers(input, hint) {
   if (a.image) skillItems.push('이미지 제작 스킬: 용도·규격 확인, 결과물 육안 검수');
   skillItems.push('보고 스킬: 완료/미확인/다음 선택지를 구분해 짧게 보고');
   const skill = layer('재사용 스킬 묶음 (' + (skillItems.length) + '종)',
-    '반복되는 작업 방식을 절차로 고정해 품질을 일정하게 유지합니다.', skillItems);
+    '반복되는 작업 방식을 절차로 고정해 품질을 일정하게 유지합니다.', skillItems,
+    '작업 키워드에서 필요한 절차를 골라 스킬로 고정했습니다. 매번 지시하지 않아도 같은 품질이 나옵니다.');
 
   /* --- Tool --- */
   const toolItems = [];
@@ -151,7 +163,8 @@ function recommendLayers(input, hint) {
   if (!toolItems.length) toolItems.push('기본 파일·텍스트 도구');
   toolItems.push('계산·날짜 확인 등 정확성이 필요한 일은 도구로 검증');
   const tool = layer('도구 세트 (' + toolItems.length + '종)',
-    'LLM이 실제 행동으로 옮길 때 사용하는 실행 수단입니다.', toolItems);
+    'LLM이 실제 행동으로 옮길 때 사용하는 실행 수단입니다.', toolItems,
+    '작업 내용에 등장한 실행 수단을 도구로 매핑했습니다. 정확성이 필요한 일은 도구 검증으로 분리합니다.');
 
   /* --- MCP / Connect (서로 일치하게 생성) --- */
   const services = [];
@@ -165,18 +178,22 @@ function recommendLayers(input, hint) {
   const mcp = services.length
     ? layer('MCP 서버 구성 (' + services.map(s => s.name).join(', ') + ')',
         '외부 시스템을 표준 프로토콜(MCP)로 연결해 도구가 일관된 방식으로 호출하게 합니다.',
-        services.map(s => s.mcp).concat(['서버별 허용 도구 목록을 최소 권한으로 제한']))
+        services.map(s => s.mcp).concat(['서버별 허용 도구 목록을 최소 권한으로 제한']),
+        '연결 대상 서비스(' + services.map(s => s.name).join(', ') + ')를 표준 프로토콜로 노출해 도구 호출 방식을 통일합니다.')
     : layer('MCP 없음 (로컬 도구로 충분)',
         '외부 시스템 연동이 필요 없어 MCP 서버를 두지 않습니다. 필요해지면 그때 추가합니다.',
-        ['로컬 도구만 사용', '연동 필요 시 MCP 서버를 추가하고 권한 범위를 명시']);
+        ['로컬 도구만 사용', '연동 필요 시 MCP 서버를 추가하고 권한 범위를 명시'],
+        '작업에 외부 시스템 연동이 없어 불필요한 연결 표면을 만들지 않았습니다.');
 
   const connect = services.length
     ? layer('서비스 연결: ' + services.map(s => s.name).join(', '),
         '실제 계정·서비스와의 연결입니다. 연결 범위를 작업에 필요한 만큼만 허용합니다.',
-        services.map(s => s.connect).concat(['자격 증명은 코드·문서에 적지 않고 연결 설정에만 보관']))
+        services.map(s => s.connect).concat(['자격 증명은 코드·문서에 적지 않고 연결 설정에만 보관']),
+        'MCP 서버가 붙을 실제 계정·서비스입니다. 권한은 작업에 필요한 범위로만 제한합니다.')
     : layer('연결 없음 (로컬 전용)',
         '외부 계정 연결 없이 로컬에서만 동작합니다.',
-        ['외부 전송 없음', '연결이 필요해지면 대상과 권한을 먼저 합의']);
+        ['외부 전송 없음', '연결이 필요해지면 대상과 권한을 먼저 합의'],
+        '외부 계정 연결이 필요 없어 로컬 전용으로 두는 것이 가장 안전합니다.');
 
   const layers = { llm, harness, agent, skill, tool, mcp, connect };
   if (h) {
@@ -215,8 +232,6 @@ function reviewProject(project) {
 
   if (task.trim().length < 20)
     add('high', '작업 내용이 너무 짧거나 비어 있음', '목적, 대상, 완료 기준을 한 문단으로 구체화하세요.');
-  if (!io.trim())
-    add('medium', '입력·출력이 정의되지 않음', '무엇을 받아 무엇을 내놓는지(형식 포함) 적어 주세요.');
   if (!constraints.trim())
     add('medium', '제약 조건이 비어 있음', '금지 사항, 권한 범위, 마감·비용 같은 제약을 명시하세요.');
 
@@ -236,7 +251,6 @@ function reviewProject(project) {
   const customCount = LAYER_KEYS.filter(k => layers[k] && layers[k].custom).length;
   if (customCount) strengths.push('직접 지정한 레이어 ' + customCount + '개가 의도를 반영함');
   if (constraints.trim()) strengths.push('제약 조건이 명시되어 있음');
-  if (io.trim()) strengths.push('입력·출력이 정의되어 있음');
 
   if (a.risky && !a.needsApproval)
     add('high', '위험 작업이 있는데 승인 절차가 없음',
@@ -288,6 +302,7 @@ function layerSection(project) {
       l.desc || '',
       '',
       ...(items.length ? items.map(i => '- ' + i) : ['- (세부 항목 없음)']),
+      ...(l.rationale ? ['', '**근거:** ' + l.rationale] : []),
     ].join('\n');
   }).join('\n\n');
 }
@@ -410,6 +425,7 @@ function normalizeLayers(raw) {
       title: String(r.title || ''),
       desc: String(r.desc || ''),
       items: Array.isArray(r.items) ? r.items.map(String).filter(Boolean) : [],
+      rationale: String(r.rationale || ''),
       custom: false,
       hint: '',
     };
@@ -448,8 +464,8 @@ function recommendPrompt(project, layerKey, hint) {
     '',
     '[작업 제목] ' + (project.title || ''),
     '[작업 내용] ' + (project.task || ''),
-    '[입력·출력] ' + (project.io || ''),
-    '[제약 조건] ' + (project.constraints || ''),
+    ...(project.io ? ['[입력·출력] ' + project.io] : []),
+    '[제약·선호] ' + (project.constraints || ''),
     '[목표 플랫폼] ' + (PLATFORMS[project.platform] || PLATFORMS.claude).label,
     '',
     '레이어: llm(모델), harness(실행 환경·권한·검증), agent(역할·오케스트레이션),',
@@ -457,7 +473,7 @@ function recommendPrompt(project, layerKey, hint) {
     'MCP와 Connect는 서로 일치해야 합니다. 위험 작업에는 승인 절차를 포함하세요.',
     '',
     '설명 없이 아래 JSON 형식으로만 답하세요:',
-    '{"llm":{"title":"...","desc":"...","items":["..."]},"harness":{...},"agent":{...},',
+    '{"llm":{"title":"...","desc":"...","items":["..."],"rationale":"이 구성을 고른 근거"},',
     '"skill":{...},"tool":{...},"mcp":{...},"connect":{...}}',
   ].join('\n');
 }
@@ -470,8 +486,8 @@ function reviewPrompt(project) {
     '',
     '[작업 제목] ' + (project.title || ''),
     '[작업 내용] ' + (project.task || ''),
-    '[입력·출력] ' + (project.io || ''),
-    '[제약 조건] ' + (project.constraints || ''),
+    ...(project.io ? ['[입력·출력] ' + project.io] : []),
+    '[제약·선호] ' + (project.constraints || ''),
     '[구성 JSON] ' + JSON.stringify(project.layers || {}),
     '',
     '설명 없이 아래 JSON 형식으로만 답하세요:',
@@ -539,12 +555,46 @@ const AgentStudioCore = {
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = AgentStudioCore;
 
-/* ============================== 브라우저 UI ============================== */
+/* ============================== 브라우저 UI ==============================
+ * 화면 구성은 공간 버전 "AI 에이전트 스튜디오"와 동일하게 맞춘다:
+ * 워크플로 스트립 / 왼쪽 작업 입력+프로젝트 / 가운데 레이어 구성 /
+ * 오른쪽 LLM 검토+작업지시서 출력. 엔진(추천·검토·문서 생성)은 위 코어 그대로. */
 
 if (typeof document !== 'undefined') {
   const $ = sel => document.querySelector(sel);
   const STORE_PROJECTS = 'agentStudioMuse.projects.v1';
   const STORE_SETTINGS = 'agentStudioMuse.settings.v1';
+
+  /* 레이어 아이콘 (Lucide 스타일 라인 아이콘, 인라인 SVG) */
+  const ICON_PATHS = {
+    llm: '<path d="M12 2a4 4 0 0 1 4 4v1h1a3 3 0 0 1 3 3v1a3 3 0 0 1-3 3h-1"/><path d="M12 2a4 4 0 0 0-4 4v1H7a3 3 0 0 0-3 3v1a3 3 0 0 0 3 3h1"/><path d="M12 14v8"/><path d="M8 22h8"/><path d="M9 9h.01M15 9h.01"/>',
+    harness: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h13M21 18h-1"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="19" cy="18" r="2"/>',
+    agent: '<rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 8V4M8 4h8"/><circle cx="9" cy="13" r=".5" fill="currentColor"/><circle cx="15" cy="13" r=".5" fill="currentColor"/><path d="M9 17h6"/>',
+    skill: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5v15z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/>',
+    tool: '<path d="M14.7 6.3a4.5 4.5 0 0 0-6 6L3 18l3 3 5.7-5.7a4.5 4.5 0 0 0 6-6L14 13l-3-3 3.7-3.7z"/>',
+    mcp: '<path d="M9 2v6M15 2v6"/><path d="M6 8h12v3a6 6 0 0 1-12 0V8z"/><path d="M12 17v5"/>',
+    connect: '<path d="M10 14a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 10a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
+  };
+  function layerIcon(key) {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      (ICON_PATHS[key] || '') + '</svg>';
+  }
+
+  const EXAMPLES = [
+    { label: '아침 브리핑', title: '아침 브리핑 에이전트', platform: 'claude',
+      task: '매일 아침 이메일과 일정, GitHub 이슈를 모아 오늘 할 일을 우선순위 순으로 정리해 브리핑 문서를 만든다. 중요한 메일은 답장 초안까지 작성하되 발송은 하지 않는다.',
+      constraints: '메일 발송·일정 변경은 승인 후에만. 개인정보는 브리핑에 그대로 노출하지 않기. 매일 오전 8시 실행.' },
+    { label: '코드 리뷰 봇', title: '코드 리뷰 봇', platform: 'openai',
+      task: 'GitHub 저장소에 새 풀 리퀘스트가 올라오면 코드 변경을 리뷰하고 버그 가능성과 개선점을 코멘트로 남긴다.',
+      constraints: '코드를 직접 수정하거나 머지하지 않는다. 코멘트만 작성.' },
+    { label: '문서 요약', title: '문서 요약 도우미', platform: 'chatgpt',
+      task: '긴 보고서와 회의록 문서를 받아 핵심 결정 사항과 할 일을 요약해 정리한다.',
+      constraints: '원문에 없는 내용을 지어내지 않기. 수치는 원문 그대로 인용.' },
+    { label: '장비 모니터링', title: '장비 상태 모니터링', platform: 'muse',
+      task: 'PLC와 센서 장비 상태를 주기적으로 확인해 이상이 있으면 알림 문서를 만들고 담당자에게 보고한다.',
+      constraints: '장비 제어 명령은 보내지 않는다. 읽기 전용 모니터링만.' },
+  ];
 
   let projects = loadJson(STORE_PROJECTS, []);
   let settings = loadJson(STORE_SETTINGS, { provider: 'openai', model: '', apiKey: '' });
@@ -552,6 +602,8 @@ if (typeof document !== 'undefined') {
   let docFormat = 'claude';
   let docDirty = false;
   let busy = false;
+  let editingLayerKey = null;
+  let hintLayerKey = null;
 
   function loadJson(key, fallback) {
     try { const v = JSON.parse(localStorage.getItem(key)); return v == null ? fallback : v; }
@@ -572,8 +624,34 @@ if (typeof document !== 'undefined') {
       ? 'BYOK LLM · ' + (settings.provider === 'anthropic' ? 'Anthropic' : 'OpenAI') + ' / ' + settings.model
       : '내장 추천 엔진';
   }
+  function touch(p) { p.updatedAt = new Date().toISOString(); saveProjects(); }
+  function setStatus(msg, isError) {
+    const el = $('#status');
+    el.textContent = msg || '';
+    el.className = 'status' + (isError ? ' error' : '');
+    if (msg && !isError) setTimeout(() => { if (el.textContent === msg) el.textContent = ''; }, 6000);
+  }
+  function openDialog(d) { if (d.showModal) d.showModal(); else d.setAttribute('open', ''); }
+  function closeDialog(d) { if (d.close) d.close(); else d.removeAttribute('open'); }
 
-  function newProject(seed) {
+  /* 폼 ↔ 프로젝트. io 필드는 화면에서 제거됐지만 기존 데이터는 건드리지 않고 보존한다. */
+  function readForm() {
+    return {
+      title: $('#fTitle').value,
+      task: $('#fTask').value,
+      constraints: $('#fConstraints').value,
+      platform: $('#fPlatform').value,
+    };
+  }
+  function syncForm(p) { Object.assign(p, readForm()); }
+  function fillForm(p) {
+    $('#fTitle').value = p ? (p.title || '') : '';
+    $('#fTask').value = p ? (p.task || '') : '';
+    $('#fConstraints').value = p ? (p.constraints || '') : '';
+    $('#fPlatform').value = p ? (p.platform || 'claude') : 'claude';
+  }
+
+  function createProject(seed) {
     const p = Object.assign({
       id: uid(), title: '', task: '', io: '', constraints: '',
       platform: 'claude', layers: emptyLayers(), review: null,
@@ -584,17 +662,7 @@ if (typeof document !== 'undefined') {
     docFormat = p.platform || 'claude';
     docDirty = false;
     saveProjects();
-    render();
     return p;
-  }
-
-  function touch(p) { p.updatedAt = new Date().toISOString(); saveProjects(); }
-
-  function setStatus(msg, isError) {
-    const el = $('#status');
-    el.textContent = msg || '';
-    el.className = 'status' + (isError ? ' error' : '');
-    if (msg && !isError) setTimeout(() => { if (el.textContent === msg) el.textContent = ''; }, 6000);
   }
 
   /* ---------- 렌더링 ---------- */
@@ -603,18 +671,12 @@ if (typeof document !== 'undefined') {
     $('#modeBadge').textContent = modeLabel();
     renderProjectList();
     const p = current();
-    $('#emptyState').hidden = Boolean(p);
-    $('#workspace').hidden = !p;
-    if (!p) return;
-    // 입력 폼 (포커스 중이면 덮어쓰지 않음)
     const active = document.activeElement;
-    const setVal = (sel, v) => { const el = $(sel); if (el !== active) el.value = v || ''; };
-    setVal('#fTitle', p.title);
-    setVal('#fTask', p.task);
-    setVal('#fIo', p.io);
-    setVal('#fConstraints', p.constraints);
-    if ($('#fPlatform') !== active) $('#fPlatform').value = p.platform || 'claude';
-    $('#recommendBtn').textContent = byokReady() ? 'LLM 추천으로 구성 생성' : '내장 엔진으로 구성 생성';
+    const formIds = ['fTitle', 'fTask', 'fConstraints', 'fPlatform'];
+    if (!formIds.includes(active && active.id)) fillForm(p);
+    $('#recommendBtn').textContent = p ? '전체 재추천' : 'AI 추천으로 구성 만들기';
+    $('#centerTitle').textContent = p ? (p.title || '제목 없는 프로젝트') : '';
+    $('#centerEmpty').hidden = Boolean(p);
     renderLayers(p);
     renderReview(p);
     renderDoc(p);
@@ -626,60 +688,73 @@ if (typeof document !== 'undefined') {
       list.innerHTML = '<p class="muted small">저장된 프로젝트가 없습니다.</p>';
       return;
     }
-    list.innerHTML = projects.map(p =>
-      '<div class="project-item' + (p.id === currentId ? ' active' : '') + '" data-id="' + p.id + '">' +
+    list.innerHTML = projects.map(p => {
+      const segments = LAYERS.map(meta => {
+        const filled = p.layers && p.layers[meta.key] && String(p.layers[meta.key].title || '').trim();
+        return '<span class="' + (filled ? 'filled' : '') + '" style="--seg:' + meta.color +
+          '" title="' + meta.name + '"></span>';
+      }).join('');
+      return '<div class="project-item' + (p.id === currentId ? ' active' : '') + '">' +
         '<button class="project-open" data-open="' + p.id + '">' +
           '<span class="project-title">' + esc(p.title || '제목 없는 프로젝트') + '</span>' +
-          '<span class="project-meta">' + esc((PLATFORMS[p.platform] || {}).label || '') +
-            (p.review ? ' · 검토 ' + p.review.score + '점' : '') + '</span>' +
+          '<span class="project-meta"><span>' + esc((PLATFORMS[p.platform] || {}).label || '') + '</span>' +
+            (p.review ? '<span class="project-score">' + p.review.score + '점 · ' + esc(p.review.verdict) + '</span>' : '') +
+          '</span>' +
+          '<span class="layer-progress">' + segments + '</span>' +
         '</button>' +
         '<span class="project-actions">' +
-          '<button title="복제" data-dup="' + p.id + '">복제</button>' +
-          '<button title="삭제" data-del="' + p.id + '">삭제</button>' +
+          '<button data-dup="' + p.id + '">복제</button>' +
+          '<button data-del="' + p.id + '">삭제</button>' +
         '</span>' +
-      '</div>').join('');
+      '</div>';
+    }).join('');
   }
 
   function renderLayers(p) {
     const wrap = $('#layerStack');
-    const active = document.activeElement;
-    // 레이어 편집 중에는 전체 재렌더를 건너뛰어 입력이 끊기지 않게 한다.
-    if (active && wrap.contains(active) && active.dataset.layerField) return;
-    wrap.innerHTML = LAYERS.map((meta, idx) => {
+    if (!p) { wrap.innerHTML = ''; return; }
+    wrap.innerHTML = LAYERS.map(meta => {
       const l = p.layers[meta.key] || emptyLayer();
-      return '<article class="layer-card" style="--layer:' + meta.color + '">' +
+      const items = (l.items || []).filter(Boolean);
+      const card = '<article class="layer-card" style="--layer:' + meta.color + '">' +
         '<div class="layer-head">' +
-          '<span class="layer-index">' + (idx + 1) + '</span>' +
-          '<span class="layer-name">' + meta.name + '</span>' +
-          '<span class="layer-role">' + meta.role + '</span>' +
-          (l.custom ? '<span class="badge custom">직접 지정</span>' : '<span class="badge">추천</span>') +
+          '<span class="layer-icon">' + layerIcon(meta.key) + '</span>' +
+          '<span><span class="layer-name">' + meta.name + '</span> ' +
+          '<span class="layer-tagline">' + meta.role + '</span></span>' +
+          '<span class="layer-head-actions">' +
+            (l.custom ? '<span class="badge custom">직접 지정</span>' : '') +
+            '<button class="btn tiny" data-edit-layer="' + meta.key + '">지정</button>' +
+            '<button class="btn tiny" data-ai-layer="' + meta.key + '">AI 추천</button>' +
+          '</span>' +
         '</div>' +
-        '<label>구성 제목<input data-layer-field="title" data-layer="' + meta.key +
-          '" value="' + esc(l.title) + '" placeholder="예: ' + meta.name + ' 구성 이름"></label>' +
-        '<label>설명<textarea rows="2" data-layer-field="desc" data-layer="' + meta.key +
-          '" placeholder="이 레이어가 맡는 역할과 선택 이유">' + esc(l.desc) + '</textarea></label>' +
-        '<label>세부 항목 (한 줄에 하나)<textarea rows="4" data-layer-field="items" data-layer="' + meta.key +
-          '" placeholder="세부 항목을 한 줄씩 입력">' + esc((l.items || []).join('\n')) + '</textarea></label>' +
-        '<div class="layer-foot">' +
-          '<input class="hint" data-hint="' + meta.key + '" value="' + esc(l.hint || '') +
-            '" placeholder="재추천 힌트 (예: 더 저렴하게, 승인 절차 강화)">' +
-          '<button class="btn small" data-rerecommend="' + meta.key + '">이 레이어 재추천</button>' +
-        '</div>' +
+        (l.title
+          ? '<p class="layer-title">' + esc(l.title) + '</p>'
+          : '<p class="layer-title empty">아직 지정되지 않았습니다 — 지정하거나 AI 추천을 받아 보세요.</p>') +
+        (l.desc ? '<p class="layer-desc">' + esc(l.desc) + '</p>' : '') +
+        (items.length
+          ? '<div class="item-chips">' + items.map(i => '<span class="item-chip">' + esc(i) + '</span>').join('') + '</div>'
+          : '') +
+        (l.rationale
+          ? '<p class="layer-rationale"><span class="r-label">근거</span>' + esc(l.rationale) + '</p>'
+          : '') +
       '</article>';
-    }).join('<div class="layer-connector" aria-hidden="true"></div>');
+      return card + (meta.link
+        ? '<div class="connector" aria-hidden="true">' + meta.link + '</div>' : '');
+    }).join('');
   }
 
   function renderReview(p) {
     const box = $('#reviewResult');
+    if (!p) { box.innerHTML = '<p class="muted small">구성을 만들면 여기서 검토할 수 있습니다.</p>'; return; }
     const r = p.review;
     if (!r) {
-      box.innerHTML = '<p class="muted">아직 검토하지 않았습니다. 구성을 만든 뒤 검토를 실행하세요.</p>';
+      box.innerHTML = '<p class="muted small">아직 검토하지 않았습니다. 구성을 만든 뒤 검토를 실행하세요.</p>';
       return;
     }
     const sevLabel = { high: '높음', medium: '보통', low: '낮음' };
     box.innerHTML =
       '<div class="review-head">' +
-        '<div class="score-ring" style="--score:' + r.score + '"><span>' + r.score + '</span><small>/ 100</small></div>' +
+        '<div class="score-num">' + r.score + '<small> / 100</small></div>' +
         '<div><div class="verdict">' + esc(r.verdict) + '</div>' +
         '<div class="muted small">검토 시각: ' + esc(new Date(r.reviewedAt).toLocaleString('ko-KR')) + '</div></div>' +
       '</div>' +
@@ -697,7 +772,8 @@ if (typeof document !== 'undefined') {
       btn.classList.toggle('active', btn.dataset.docTab === docFormat);
     });
     $('#docFileName').textContent = PLATFORMS[docFormat].file;
-    if (!docDirty) $('#docText').value = generateDoc(p, docFormat);
+    $('#docText').value = p ? (docDirty ? $('#docText').value : generateDoc(p, docFormat)) : '';
+    $('#docText').placeholder = p ? '' : '구성을 만들면 작업지시서가 여기에 생성됩니다.';
   }
 
   /* ---------- 동작 ---------- */
@@ -714,64 +790,71 @@ if (typeof document !== 'undefined') {
     }
   }
 
-  async function recommendAll() {
-    const p = current(); if (!p) return;
-    syncForm(p);
-    const keepCustom = $('#keepCustom').checked;
-    await withBusy(byokReady() ? 'LLM이 구성을 추천하는 중…' : '내장 엔진이 구성을 생성하는 중…', async () => {
-      let layers;
-      if (byokReady()) {
-        try {
-          layers = normalizeLayers(await callLLM(settings, recommendPrompt(p)));
-          setStatus('LLM 추천을 적용했습니다.');
-        } catch (e) {
-          layers = recommendLayers(p);
-          setStatus('LLM 호출 실패로 내장 엔진 결과를 적용했습니다: ' + e.message, true);
-        }
-      } else {
-        layers = recommendLayers(p);
-        setStatus('내장 추천 엔진으로 구성을 생성했습니다.');
+  async function fetchRecommendation(p, layerKey, hint) {
+    if (byokReady()) {
+      try {
+        const layers = normalizeLayers(await callLLM(settings, recommendPrompt(p, layerKey, hint)));
+        setStatus('LLM 추천을 적용했습니다.');
+        return layers;
+      } catch (e) {
+        setStatus('LLM 호출 실패로 내장 엔진 결과를 적용했습니다: ' + e.message, true);
       }
+    }
+    return recommendLayers(p, hint);
+  }
+
+  async function recommendAll(keepCustom) {
+    let p = current();
+    if (!p) p = createProject(readForm()); else syncForm(p);
+    await withBusy(byokReady() ? 'LLM이 구성을 추천하는 중…' : '내장 엔진이 구성을 생성하는 중…', async () => {
+      const layers = await fetchRecommendation(p);
       for (const k of LAYER_KEYS) {
         if (keepCustom && p.layers[k] && p.layers[k].custom) continue;
         p.layers[k] = layers[k];
       }
+      if (!byokReady()) setStatus('내장 추천 엔진으로 구성을 생성했습니다.');
       p.review = null;
       docDirty = false;
       touch(p); render();
     });
   }
 
-  async function recommendOne(key) {
+  function onRecommendClick() {
+    const p = current();
+    if (p) {
+      syncForm(p); touch(p);
+      const customCount = LAYER_KEYS.filter(k => p.layers[k] && p.layers[k].custom).length;
+      if (customCount > 0) {
+        $('#overwriteText').textContent =
+          '직접 지정한 레이어가 ' + customCount + '개 있습니다. 전체 재추천을 어떻게 할까요?';
+        openDialog($('#overwriteDialog'));
+        return;
+      }
+    }
+    recommendAll(false);
+  }
+
+  async function recommendOne(key, hint) {
     const p = current(); if (!p) return;
     syncForm(p);
-    const hintEl = document.querySelector('[data-hint="' + key + '"]');
-    const hint = hintEl ? hintEl.value.trim() : '';
     const meta = LAYERS.find(l => l.key === key);
-    await withBusy(meta.name + ' 레이어 재추천 중…', async () => {
+    await withBusy(meta.name + ' 레이어 추천 중…', async () => {
       if (byokReady()) {
-        try {
-          const layers = normalizeLayers(await callLLM(settings, recommendPrompt(p, key, hint)));
-          p.layers[key] = layers[key];
-          p.layers[key].hint = hint;
-          setStatus(meta.name + ' 레이어를 LLM 추천으로 교체했습니다.');
-        } catch (e) {
-          p.layers[key] = recommendLayer(p, key, hint);
-          setStatus('LLM 호출 실패로 내장 엔진 결과를 적용했습니다: ' + e.message, true);
-        }
+        const layers = await fetchRecommendation(p, key, hint);
+        p.layers[key] = layers[key];
       } else {
         p.layers[key] = recommendLayer(p, key, hint);
-        setStatus(meta.name + ' 레이어를 재추천했습니다.');
+        setStatus(meta.name + ' 레이어를 추천했습니다.');
       }
+      p.layers[key].hint = hint || '';
       docDirty = false;
-      touch(p);
-      document.activeElement && document.activeElement.blur();
-      render();
+      touch(p); render();
     });
   }
 
   async function runReview() {
-    const p = current(); if (!p) return;
+    const p = current();
+    if (!p) { setStatus('먼저 구성을 만들어 주세요.', true); return; }
     syncForm(p);
     await withBusy(byokReady() ? 'LLM이 구성을 검토하는 중…' : '내장 규칙으로 검토하는 중…', async () => {
       if (byokReady()) {
@@ -791,14 +874,6 @@ if (typeof document !== 'undefined') {
     });
   }
 
-  function syncForm(p) {
-    p.title = $('#fTitle').value;
-    p.task = $('#fTask').value;
-    p.io = $('#fIo').value;
-    p.constraints = $('#fConstraints').value;
-    p.platform = $('#fPlatform').value;
-  }
-
   function download(name, text, type) {
     const blob = new Blob([text], { type: (type || 'text/markdown') + ';charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -816,38 +891,62 @@ if (typeof document !== 'undefined') {
     }
   }
 
-  function fillExample() {
-    const p = newProject({
-      title: '아침 브리핑 에이전트',
-      task: '매일 아침 이메일과 일정, GitHub 이슈를 모아 오늘 할 일을 우선순위 순으로 정리해 브리핑 문서를 만든다. 중요한 메일은 답장 초안까지 작성하되 발송은 하지 않는다.',
-      io: '입력: Gmail 받은편지함, Google Calendar 오늘 일정, GitHub 저장소 이슈\n출력: 우선순위 브리핑 문서(Markdown), 답장 초안 목록',
-      constraints: '메일 발송·일정 변경은 승인 후에만. 개인정보는 브리핑에 그대로 노출하지 않기. 매일 오전 8시 실행.',
-      platform: 'claude',
-    });
-    p.layers = recommendLayers(p);
-    touch(p); render();
-    setStatus('예제 프로젝트를 채웠습니다. 검토와 작업지시서 생성을 눌러 보세요.');
-  }
-
   /* ---------- 이벤트 ---------- */
 
   document.addEventListener('DOMContentLoaded', () => {
-    // 설정 폼 초기화
     $('#setProvider').value = settings.provider || 'openai';
     $('#setModel').value = settings.model || '';
     $('#setKey').value = settings.apiKey || '';
 
-    $('#newProjectBtn').addEventListener('click', () => newProject());
-    $('#newProjectBtn2').addEventListener('click', () => newProject());
-    $('#exampleBtn').addEventListener('click', fillExample);
-    $('#exampleBtn2').addEventListener('click', fillExample);
-    $('#recommendBtn').addEventListener('click', recommendAll);
+    // 예제 작업 칩: 새 구성 폼을 채운다
+    $('#exampleChips').innerHTML = EXAMPLES.map((ex, i) =>
+      '<button type="button" class="chip" data-example="' + i + '">' + esc(ex.label) + '</button>').join('');
+    $('#exampleChips').addEventListener('click', e => {
+      const btn = e.target.closest('[data-example]');
+      if (!btn) return;
+      const ex = EXAMPLES[Number(btn.dataset.example)];
+      currentId = null;
+      docDirty = false;
+      fillForm(ex);
+      render();
+      fillForm(ex); // render가 폼을 비우지 않도록 예제 값 유지
+      setStatus('예제 작업을 채웠습니다. AI 추천으로 구성 만들기를 눌러 보세요.');
+    });
+
+    $('#newDraftBtn').addEventListener('click', () => {
+      currentId = null;
+      docDirty = false;
+      fillForm(null);
+      render();
+      fillForm(null);
+      $('#fTask').focus();
+    });
+
+    $('#recommendBtn').addEventListener('click', onRecommendClick);
+    $('#emptyStartBtn').addEventListener('click', () => {
+      let p = current();
+      if (!p) { p = createProject(readForm()); }
+      else {
+        const filled = LAYER_KEYS.some(k => p.layers[k] && String(p.layers[k].title || '').trim());
+        if (filled && !confirm('현재 구성을 비우고 빈 구성으로 다시 시작할까요?')) return;
+        syncForm(p); p.layers = emptyLayers(); p.review = null;
+      }
+      docDirty = false;
+      touch(p); render();
+      setStatus('빈 구성으로 시작합니다. 레이어마다 지정 버튼으로 직접 채워 보세요.');
+    });
     $('#reviewBtn').addEventListener('click', runReview);
 
-    ['fTitle', 'fTask', 'fIo', 'fConstraints', 'fPlatform'].forEach(id => {
+    // 전체 재추천 확인
+    $('#owKeepBtn').addEventListener('click', () => { closeDialog($('#overwriteDialog')); recommendAll(true); });
+    $('#owAllBtn').addEventListener('click', () => { closeDialog($('#overwriteDialog')); recommendAll(false); });
+    $('#owCancelBtn').addEventListener('click', () => closeDialog($('#overwriteDialog')));
+
+    ['fTitle', 'fTask', 'fConstraints', 'fPlatform'].forEach(id => {
       $('#' + id).addEventListener('input', () => {
         const p = current(); if (!p) return;
         syncForm(p); touch(p); renderProjectList();
+        $('#centerTitle').textContent = p.title || '제목 없는 프로젝트';
         if (!docDirty) renderDoc(p);
       });
     });
@@ -883,44 +982,71 @@ if (typeof document !== 'undefined') {
       }
     });
 
-    // 레이어 편집: 입력 즉시 직접 지정으로 표시
-    $('#layerStack').addEventListener('input', e => {
-      const el = e.target.closest('[data-layer-field]');
-      if (!el) return;
-      const p = current(); if (!p) return;
-      const l = p.layers[el.dataset.layer];
-      if (el.dataset.layerField === 'items')
-        l.items = el.value.split('\n').map(s => s.trim()).filter(Boolean);
-      else l[el.dataset.layerField] = el.value;
-      l.custom = true;
-      touch(p);
-      const card = el.closest('.layer-card');
-      const badge = card && card.querySelector('.badge');
-      if (badge && !badge.classList.contains('custom')) {
-        badge.textContent = '직접 지정'; badge.classList.add('custom');
-      }
-      if (!docDirty) renderDoc(p);
-    });
+    // 레이어 카드: 지정 / AI 추천
     $('#layerStack').addEventListener('click', e => {
-      const btn = e.target.closest('[data-rerecommend]');
-      if (btn) recommendOne(btn.dataset.rerecommend);
+      const edit = e.target.closest('[data-edit-layer]');
+      const ai = e.target.closest('[data-ai-layer]');
+      const p = current(); if (!p) return;
+      if (edit) {
+        editingLayerKey = edit.dataset.editLayer;
+        const meta = LAYERS.find(l => l.key === editingLayerKey);
+        const l = p.layers[editingLayerKey] || emptyLayer();
+        $('#layerDialogTitle').textContent = meta.name + ' 지정 — ' + meta.role;
+        $('#ldTitle').value = l.title || '';
+        $('#ldDesc').value = l.desc || '';
+        $('#ldItems').value = (l.items || []).join('\n');
+        $('#ldRationale').value = l.rationale || '';
+        openDialog($('#layerDialog'));
+      } else if (ai) {
+        hintLayerKey = ai.dataset.aiLayer;
+        const meta = LAYERS.find(l => l.key === hintLayerKey);
+        $('#hintDialogTitle').textContent = meta.name + ' AI 추천';
+        $('#hintInput').value = (p.layers[hintLayerKey] && p.layers[hintLayerKey].hint) || '';
+        openDialog($('#hintDialog'));
+      }
     });
+    $('#ldSaveBtn').addEventListener('click', () => {
+      const p = current(); if (!p || !editingLayerKey) return;
+      const prev = p.layers[editingLayerKey] || emptyLayer();
+      p.layers[editingLayerKey] = {
+        title: $('#ldTitle').value.trim(),
+        desc: $('#ldDesc').value.trim(),
+        items: $('#ldItems').value.split('\n').map(s => s.trim()).filter(Boolean),
+        rationale: $('#ldRationale').value.trim(),
+        custom: true,
+        hint: prev.hint || '',
+      };
+      docDirty = false;
+      touch(p);
+      closeDialog($('#layerDialog'));
+      render();
+      setStatus(LAYERS.find(l => l.key === editingLayerKey).name + ' 레이어를 직접 지정했습니다.');
+    });
+    $('#ldCloseBtn').addEventListener('click', () => closeDialog($('#layerDialog')));
+    $('#hintRunBtn').addEventListener('click', () => {
+      const hint = $('#hintInput').value.trim();
+      closeDialog($('#hintDialog'));
+      if (hintLayerKey) recommendOne(hintLayerKey, hint);
+    });
+    $('#hintCloseBtn').addEventListener('click', () => closeDialog($('#hintDialog')));
 
     // 작업지시서 탭/복사/다운로드
     document.querySelectorAll('[data-doc-tab]').forEach(btn => {
       btn.addEventListener('click', () => {
         docFormat = btn.dataset.docTab;
         docDirty = false;
-        const p = current(); if (p) renderDoc(p);
+        renderDoc(current());
       });
     });
     $('#docText').addEventListener('input', () => { docDirty = true; });
     $('#docRegenBtn').addEventListener('click', () => {
       docDirty = false;
-      const p = current(); if (p) { renderDoc(p); setStatus('작업지시서를 다시 생성했습니다.'); }
+      renderDoc(current());
+      setStatus('작업지시서를 다시 생성했습니다.');
     });
     $('#docCopyBtn').addEventListener('click', async () => {
-      setStatus(await copyText($('#docText').value) ? '작업지시서를 복사했습니다.' : '복사에 실패했습니다. 직접 선택해 복사하세요.', false);
+      const ok = await copyText($('#docText').value);
+      setStatus(ok ? '작업지시서를 복사했습니다.' : '복사에 실패했습니다. 직접 선택해 복사하세요.', !ok);
     });
     $('#docDownloadBtn').addEventListener('click', () => {
       download(PLATFORMS[docFormat].file, $('#docText').value);
@@ -965,7 +1091,7 @@ if (typeof document !== 'undefined') {
       $('#setProvider').value = settings.provider || 'openai';
       $('#setModel').value = settings.model || '';
       $('#setKey').value = settings.apiKey || '';
-      if (dialog.showModal) dialog.showModal(); else dialog.setAttribute('open', '');
+      openDialog(dialog);
     });
     $('#settingsSaveBtn').addEventListener('click', () => {
       settings = {
@@ -974,7 +1100,7 @@ if (typeof document !== 'undefined') {
         apiKey: $('#setKey').value.trim(),
       };
       saveSettings();
-      dialog.close && dialog.close();
+      closeDialog(dialog);
       render();
       setStatus(byokReady()
         ? 'BYOK LLM 모드로 전환했습니다. 키는 이 브라우저에만 저장됩니다.'
@@ -986,7 +1112,7 @@ if (typeof document !== 'undefined') {
       saveSettings(); render();
       setStatus('API 키를 삭제했습니다. 내장 추천 엔진 모드로 돌아갑니다.');
     });
-    $('#settingsCloseBtn').addEventListener('click', () => dialog.close && dialog.close());
+    $('#settingsCloseBtn').addEventListener('click', () => closeDialog(dialog));
 
     render();
   });

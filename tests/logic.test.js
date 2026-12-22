@@ -116,4 +116,28 @@ check('BYOK 응답 파싱: 코드펜스 섞인 JSON 추출·정규화', () => {
   assert.strictEqual(r.issues[0].severity, 'medium');
 });
 
+
+check('추천: 7레이어 모두 근거(rationale) 생성', () => {
+  const layers = recommendLayers(sample);
+  for (const k of LAYER_KEYS) assert(layers[k].rationale.length > 0, k + ' rationale');
+  const p = { ...sample, layers };
+  assert(generateDoc(p, 'claude').includes('**근거:**'));
+});
+
+check('레이어 메타: 공간 버전 고정 색상과 연결 라벨 순서', () => {
+  const byKey = Object.fromEntries(core.LAYERS.map(l => [l.key, l]));
+  assert.strictEqual(byKey.llm.color, '#f5b544');
+  assert.strictEqual(byKey.harness.color, '#38c8d8');
+  assert.strictEqual(byKey.agent.color, '#9a7bff');
+  assert.deepStrictEqual(core.LAYERS.map(l => l.link),
+    ['실행', '구동', '절차', '호출', '노출', '연동', '']);
+});
+
+check('검토: 입력·출력(io) 없어도 감점 없음 (화면에서 제거된 필드)', () => {
+  const noIo = { ...sample, io: '' };
+  const p = { ...noIo, layers: recommendLayers(noIo) };
+  const r = reviewProject(p);
+  assert(!r.issues.some(i => /입력·출력/.test(i.title)), JSON.stringify(r.issues));
+});
+
 console.log('\n모든 테스트 통과: ' + passed + '개');
