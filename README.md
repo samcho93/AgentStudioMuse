@@ -67,15 +67,19 @@ node tests/logic.test.js
 
 ## GitHub Pages 배포
 
-이 저장소에는 `.github/workflows/pages.yml` 워크플로가 포함되어 있어,
-`main` 브랜치에 푸시하면 자동으로 GitHub Pages에 배포됩니다.
+이 저장소는 **브랜치 배포**로 동작합니다. `main` 브랜치에 푸시하면
+GitHub Pages가 자동으로 다시 배포합니다.
 
 1. 저장소를 GitHub에 푸시합니다.
-2. (최초 1회) 워크플로의 `actions/configure-pages`가 `enablement: true`로
-   Pages를 자동 활성화합니다. 수동으로 하려면 저장소 **Settings → Pages →
-   Build and deployment → Source**를 **GitHub Actions**로 설정하세요.
-3. Actions 탭에서 배포 완료를 확인한 뒤
-   `https://<사용자명>.github.io/<저장소명>/` 으로 접속합니다.
+2. (최초 1회) 저장소 **Settings → Pages → Build and deployment → Source**를
+   **Deploy from a branch**로 설정하고, 브랜치는 `main`, 폴더는 `/(root)`를
+   선택합니다.
+3. 잠시 뒤 `https://<사용자명>.github.io/<저장소명>/` 으로 접속합니다.
+
+> **주의:** 배포 워크플로 파일(`.github/workflows/pages.yml`)이 저장소에 없는
+> 상태에서 Source를 **GitHub Actions**로 바꾸면, 푸시해도 배포가 실행되지
+> 않아 이전 화면이 계속 서빙됩니다. 워크플로를 직접 추가해 커밋한 경우가
+> 아니면 Source는 **Deploy from a branch**(`main`, `/(root)`)로 유지하세요.
 
 ## 파일 구성
 
@@ -85,7 +89,7 @@ node tests/logic.test.js
 | `style.css` | 청회색 격자 배경 + 앰버 액센트, 라이트/다크 자동 전환, 3열 반응형 레이아웃 |
 | `app.js` | 핵심 로직(추천 엔진·검토·문서 생성·BYOK 호출) + 브라우저 UI |
 | `tests/logic.test.js` | Node 로직 테스트 |
-| `.github/workflows/pages.yml` | GitHub Pages 자동 배포 |
+| `.gitignore` | Git 제외 목록 |
 
 외부 CDN 의존성이 없어 오프라인에서도 동작합니다.
 프로젝트 데이터는 서버로 전송되지 않고 브라우저에만 저장됩니다.
