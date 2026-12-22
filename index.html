@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 에이전트 스튜디오 — AgentStudioMuse</title>
+<meta name="description" content="LLM·Harness·Agent·Skill·Tool·MCP·Connect 7레이어로 에이전트를 구성하고, 검토를 거쳐 Claude·OpenAI·ChatGPT·Muse 작업지시서를 생성하는 도구">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">◆</span>
+    <div>
+      <h1>AI 에이전트 스튜디오</h1>
+      <p>LLM · Harness · Agent · Skill · Tool · MCP · Connect</p>
+    </div>
+  </div>
+  <div class="topbar-actions">
+    <span id="modeBadge" class="mode-badge">내장 추천 엔진</span>
+    <button id="settingsBtn" class="btn ghost" type="button">LLM 설정 (BYOK)</button>
+    <button id="newProjectBtn" class="btn primary" type="button">+ 새 프로젝트</button>
+  </div>
+</header>
+
+<div id="status" class="status" role="status" aria-live="polite"></div>
+
+<div class="layout">
+  <aside class="sidebar">
+    <div class="sidebar-head">
+      <h2>프로젝트</h2>
+      <span class="muted small">이 브라우저에 저장</span>
+    </div>
+    <div id="projectList" class="project-list"></div>
+    <div class="sidebar-actions">
+      <button id="exampleBtn" class="btn block" type="button">예제 채우기</button>
+      <button id="exportBtn" class="btn block" type="button">프로젝트 JSON 내보내기</button>
+      <label class="btn block file-btn">
+        프로젝트 JSON 가져오기
+        <input id="importFile" type="file" accept="application/json,.json" hidden>
+      </label>
+    </div>
+    <div class="sidebar-note">
+      <strong>동작 방식</strong>
+      <p>기본은 브라우저 안에서 도는 <em>내장 추천 엔진</em>입니다. 설정에서 본인 API 키(BYOK)를 넣으면 추천·검토를 실제 LLM이 수행합니다. 키는 이 브라우저의 localStorage에만 저장되고 해당 제공사 API로만 전송됩니다.</p>
+    </div>
+  </aside>
+
+  <main class="main">
+    <section id="emptyState" class="empty-state" hidden>
+      <h2>에이전트 구성을 설계해 보세요</h2>
+      <p>작업 내용을 입력하면 7개 레이어 구성을 추천하고, 검토를 거쳐
+         Claude <code>CLAUDE.md</code> · OpenAI <code>AGENTS.md</code> ·
+         ChatGPT 지침 · Muse <code>MUSE.md</code> 작업지시서를 만들어 드립니다.</p>
+      <div class="empty-actions">
+        <button id="newProjectBtn2" class="btn primary" type="button">새 프로젝트 시작</button>
+        <button id="exampleBtn2" class="btn" type="button">예제 채우기</button>
+      </div>
+      <ol class="steps-preview">
+        <li><strong>1. 작업 입력</strong><span>목적·입출력·제약·플랫폼</span></li>
+        <li><strong>2. 7레이어 구성</strong><span>추천 적용 또는 직접 지정</span></li>
+        <li><strong>3. 검토</strong><span>점수·판정·개선 제안</span></li>
+        <li><strong>4. 작업지시서</strong><span>복사·다운로드</span></li>
+      </ol>
+    </section>
+
+    <div id="workspace" hidden>
+      <section class="panel">
+        <div class="panel-head">
+          <h2><span class="step">1</span> 작업 입력</h2>
+        </div>
+        <div class="form-grid">
+          <label class="span2">작업 제목
+            <input id="fTitle" placeholder="예: 아침 브리핑 에이전트">
+          </label>
+          <label>목표 플랫폼
+            <select id="fPlatform">
+              <option value="claude">Claude</option>
+              <option value="openai">OpenAI</option>
+              <option value="chatgpt">ChatGPT</option>
+              <option value="muse">Muse</option>
+            </select>
+          </label>
+          <label class="span3">작업 내용 / 목적
+            <textarea id="fTask" rows="4" placeholder="무엇을, 왜, 어떤 기준으로 완료하는지 적어 주세요. 키워드(코드, 이메일, 일정, GitHub 등)가 추천에 반영됩니다."></textarea>
+          </label>
+          <label class="span3">입력 · 출력
+            <textarea id="fIo" rows="3" placeholder="입력: 무엇을 받아서 / 출력: 무엇을 어떤 형식으로 내놓는지"></textarea>
+          </label>
+          <label class="span3">제약 조건
+            <textarea id="fConstraints" rows="3" placeholder="금지 사항, 권한 범위, 승인 절차, 마감·비용 등"></textarea>
+          </label>
+        </div>
+        <div class="panel-actions">
+          <button id="recommendBtn" class="btn primary" type="button">내장 엔진으로 구성 생성</button>
+          <label class="check"><input type="checkbox" id="keepCustom" checked>
+            전체 재추천 시 직접 지정한 레이어 유지</label>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2><span class="step">2</span> 7레이어 아키텍처</h2>
+          <span class="muted small">편집하면 ‘직접 지정’으로 표시됩니다</span>
+        </div>
+        <div id="layerStack" class="layer-stack"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2><span class="step">3</span> 구성 검토</h2>
+          <button id="reviewBtn" class="btn primary" type="button">검토 실행</button>
+        </div>
+        <div id="reviewResult"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2><span class="step">4</span> 작업지시서</h2>
+          <span class="muted small">파일명: <code id="docFileName">CLAUDE.md</code></span>
+        </div>
+        <div class="doc-tabs" role="tablist">
+          <button type="button" data-doc-tab="claude" class="doc-tab active">Claude · CLAUDE.md</button>
+          <button type="button" data-doc-tab="openai" class="doc-tab">OpenAI · AGENTS.md</button>
+          <button type="button" data-doc-tab="chatgpt" class="doc-tab">ChatGPT 지침</button>
+          <button type="button" data-doc-tab="muse" class="doc-tab">Muse · MUSE.md</button>
+        </div>
+        <textarea id="docText" class="doc-text" rows="24" spellcheck="false"
+          aria-label="생성된 작업지시서 (편집 가능)"></textarea>
+        <div class="panel-actions">
+          <button id="docCopyBtn" class="btn" type="button">복사</button>
+          <button id="docDownloadBtn" class="btn primary" type="button">다운로드 (.md)</button>
+          <button id="docRegenBtn" class="btn ghost" type="button">다시 생성 (편집 내용 버림)</button>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<footer class="footer">
+  AgentStudioMuse · 정적 페이지로 동작하며 프로젝트는 이 브라우저에만 저장됩니다.
+</footer>
+
+<dialog id="settingsDialog" class="settings-dialog">
+  <h2>LLM 설정 (BYOK)</h2>
+  <p class="muted">본인 API 키를 넣으면 추천·검토를 실제 LLM이 수행합니다.
+     키는 이 브라우저의 localStorage에만 저장되며, 선택한 제공사의 공식 API로만 전송됩니다.
+     공용 PC에서는 사용 후 반드시 키를 삭제하세요.</p>
+  <label>제공자
+    <select id="setProvider">
+      <option value="openai">OpenAI</option>
+      <option value="anthropic">Anthropic (Claude)</option>
+    </select>
+  </label>
+  <label>모델 이름
+    <input id="setModel" placeholder="예: gpt-4o-mini 또는 claude-sonnet-4-5" autocomplete="off">
+  </label>
+  <label>API 키
+    <input id="setKey" type="password" placeholder="sk-…" autocomplete="off">
+  </label>
+  <div class="panel-actions">
+    <button id="settingsSaveBtn" class="btn primary" type="button">저장</button>
+    <button id="settingsClearBtn" class="btn danger" type="button">키 삭제</button>
+    <button id="settingsCloseBtn" class="btn ghost" type="button">닫기</button>
+  </div>
+  <p class="muted small">키와 모델을 비워 저장하면 내장 추천 엔진 모드로 동작합니다.
+     LLM 호출이 실패하면 내장 엔진 결과로 자동 대체하고 사유를 표시합니다.</p>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>

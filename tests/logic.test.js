@@ -1,0 +1,119 @@
+/* 핵심 로직 테스트: node tests/logic.test.js */
+'use strict';
+const assert = require('assert');
+const core = require('../app.js');
+const { LAYER_KEYS, PLATFORMS, recommendLayers, recommendLayer,
+        reviewProject, generateDoc, extractJson, normalizeLayers, normalizeReview } = core;
+
+let passed = 0;
+function check(name, fn) { fn(); passed++; console.log('  ok - ' + name); }
+
+const sample = {
+  title: '아침 브리핑 에이전트',
+  task: '매일 아침 이메일과 일정, GitHub 이슈를 모아 오늘 할 일을 우선순위 순으로 정리해 브리핑 문서를 만든다. 답장 초안은 작성하되 발송은 하지 않는다.',
+  io: '입력: Gmail, Google Calendar, GitHub 이슈 / 출력: 브리핑 문서(Markdown)',
+  constraints: '메일 발송·일정 변경은 승인 후에만. 개인정보 노출 금지.',
+  platform: 'claude',
+};
+
+check('추천: 7레이어 모두 제목·설명·세부 항목 생성', () => {
+  const layers = recommendLayers(sample);
+  for (const k of LAYER_KEYS) {
+    assert(layers[k].title.length > 0, k + ' title');
+    assert(layers[k].desc.length > 0, k + ' desc');
+    assert(layers[k].items.length >= 1, k + ' items');
+  }
+});
+
+check('추천: 키워드가 MCP/Connect에 반영 (GitHub·Gmail·Calendar)', () => {
+  const layers = recommendLayers(sample);
+  assert(/GitHub/.test(layers.connect.title));
+  assert(/Gmail/.test(layers.connect.title));
+  assert(/Calendar/.test(layers.connect.title));
+  assert(/GitHub MCP/.test(layers.mcp.items.join(' ')));
+});
+
+check('추천: 자동화 작업은 스케줄 하네스', () => {
+  const layers = recommendLayers(sample);
+  assert(/스케줄/.test(layers.harness.title));
+  assert(/승인/.test(layers.harness.items.join(' ')));
+});
+
+check('추천: 연동 없는 작업은 MCP/Connect 없음으로 일치', () => {
+  const layers = recommendLayers({ task: '짧은 시를 써 주는 글쓰기 도우미', io: '', constraints: '', platform: 'chatgpt' });
+  assert(/없음/.test(layers.mcp.title));
+  assert(/없음/.test(layers.connect.title));
+});
+
+check('레이어 재추천: 힌트 반영', () => {
+  const l = recommendLayer(sample, 'llm', '더 저렴하고 빠르게');
+  assert(l.items.some(i => i.includes('힌트 반영')));
+  assert(/경량|균형/.test(l.title));
+});
+
+check('검토: 잘 구성된 프로젝트는 높은 점수', () => {
+  const p = { ...sample, layers: recommendLayers(sample) };
+  const r = reviewProject(p);
+  assert(r.score >= 85, 'score=' + r.score);
+  assert.strictEqual(r.verdict, '진행 가능');
+  assert(r.strengths.length >= 2);
+});
+
+check('검토: 빈 프로젝트는 낮은 점수와 high 이슈', () => {
+  const p = { title: '', task: '', io: '', constraints: '', platform: 'claude', layers: core.emptyLayers() };
+  const r = reviewProject(p);
+  assert(r.score < 60, 'score=' + r.score);
+  assert.strictEqual(r.verdict, '재구성 필요');
+  assert(r.issues.some(i => i.severity === 'high'));
+});
+
+check('검토: 위험 작업 + 승인 절차 없음 → high 이슈', () => {
+  const p = {
+    title: '배포 봇', task: '코드를 수정하고 저장소에 푸시한 뒤 서비스를 배포한다. 오래된 파일은 삭제한다.',
+    io: '입력: 코드 / 출력: 배포 결과', constraints: '빠르게 처리할 것',
+    platform: 'openai', layers: recommendLayers({ task: '코드 배포', platform: 'openai' }),
+  };
+  // 승인 언급을 모두 제거해 규칙이 발화하는지 확인
+  for (const k of LAYER_KEYS) {
+    p.layers[k].items = p.layers[k].items.filter(i => !/승인/.test(i));
+    p.layers[k].desc = p.layers[k].desc.replace(/승인/g, '');
+    p.layers[k].title = p.layers[k].title.replace(/승인 게이트/g, '게이트');
+  }
+  const r = reviewProject(p);
+  assert(r.issues.some(i => i.severity === 'high' && /승인/.test(i.title)), JSON.stringify(r.issues));
+});
+
+check('문서: 4개 형식 모두 7레이어와 작업 내용 포함', () => {
+  const p = { ...sample, layers: recommendLayers(sample) };
+  p.review = reviewProject(p);
+  for (const fmt of Object.keys(PLATFORMS)) {
+    const doc = generateDoc(p, fmt);
+    for (const name of ['LLM', 'Harness', 'Agent', 'Skill', 'Tool', 'MCP', 'Connect'])
+      assert(doc.includes(name), fmt + ' missing ' + name);
+    assert(doc.includes(sample.title), fmt + ' title');
+    assert(doc.includes(String(p.review.score)), fmt + ' review score');
+  }
+  assert(generateDoc(p, 'claude').includes('CLAUDE.md'));
+  assert(generateDoc(p, 'openai').includes('AGENTS.md'));
+  assert(generateDoc(p, 'chatgpt').includes('ChatGPT'));
+  assert(generateDoc(p, 'muse').includes('MUSE.md'));
+});
+
+check('문서: 검토 전이면 미실행 안내 포함', () => {
+  const p = { ...sample, layers: recommendLayers(sample), review: null };
+  assert(generateDoc(p, 'claude').includes('검토를 실행하지 않았습니다'));
+});
+
+check('BYOK 응답 파싱: 코드펜스 섞인 JSON 추출·정규화', () => {
+  const raw = '```json\n{"llm":{"title":"M","desc":"D","items":["a",1]},"harness":{"title":"H","desc":"D","items":[]}}\n```';
+  const layers = normalizeLayers(extractJson(raw));
+  assert.strictEqual(layers.llm.title, 'M');
+  assert.deepStrictEqual(layers.llm.items, ['a', '1']);
+  assert.strictEqual(layers.agent.title, ''); // 누락 레이어는 빈 값으로
+  const r = normalizeReview({ score: 130, verdict: '이상한값', strengths: ['s'], issues: [{ severity: 'x', title: 't', suggestion: 'g' }] });
+  assert.strictEqual(r.score, 100);
+  assert.strictEqual(r.verdict, '진행 가능');
+  assert.strictEqual(r.issues[0].severity, 'medium');
+});
+
+console.log('\n모든 테스트 통과: ' + passed + '개');
