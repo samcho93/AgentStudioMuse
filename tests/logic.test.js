@@ -140,4 +140,70 @@ check('검토: 입력·출력(io) 없어도 감점 없음 (화면에서 제거�
   assert(!r.issues.some(i => /입력·출력/.test(i.title)), JSON.stringify(r.issues));
 });
 
+
+/* --- MCP 현행 사양 검토 기준 (2026-12-26 추가) --- */
+const { mcpReview, detectSessionPremise, MCP_SPEC_BASELINE } = core;
+
+check('MCP: 추천 구성은 stateless 사양 기준 포함, 세션 전제 아님', () => {
+  const layers = recommendLayers(sample);
+  assert(/2026-07-28/.test(layers.mcp.items.join(' ')));
+  assert(/server\/discover/.test(layers.mcp.items.join(' ')));
+  const m = mcpReview({ ...sample, layers });
+  assert.strictEqual(m.specVersion, '2026-07-28');
+  assert.strictEqual(m.stateless, '준수');
+  assert.strictEqual(m.sessionPremise, false);
+  assert(m.servers.length >= 3, 'servers ' + m.servers.length);
+  assert(m.servers.every(sv => /확인 필요/.test(sv.security)));
+  assert(m.servers.every(sv => sv.checkedAt === MCP_SPEC_BASELINE.checkedAt));
+});
+
+check('MCP: 작업지시서에 사양 버전·준수 여부·보안 확인 상태·확인일 표시', () => {
+  const layers = recommendLayers(sample);
+  const project = { ...sample, layers };
+  project.review = reviewProject(project);
+  const doc = generateDoc(project, 'claude');
+  assert(/MCP 적용 사양: 2026-07-28/.test(doc));
+  assert(/stateless 준수 여부: 준수/.test(doc));
+  assert(/추천 서버 보안 확인 상태/.test(doc));
+  assert(doc.includes('확인일 ' + MCP_SPEC_BASELINE.checkedAt));
+});
+
+check('MCP: 세션 전제 구성은 현행 사양과 어긋남으로 표시', () => {
+  const layers = recommendLayers(sample);
+  layers.mcp = {
+    title: 'MCP 서버 구성 (GitHub)',
+    desc: '연결 시 initialize 핸드셰이크 후 Mcp-Session-Id로 세션을 유지한다.',
+    items: ['GitHub MCP 서버 (저장소·이슈·PR)', '프로토콜 세션을 유지하며 호출'],
+    rationale: '', custom: true, hint: '',
+  };
+  const project = { ...sample, layers };
+  const m = mcpReview(project);
+  assert.strictEqual(m.sessionPremise, true);
+  assert(/어긋남/.test(m.stateless));
+  const r = reviewProject(project);
+  assert(r.issues.some(i => i.severity === 'high' && /MCP 구성이 현행 사양과 어긋남/.test(i.title)));
+  project.review = r;
+  assert(/어긋남/.test(generateDoc(project, 'claude')));
+});
+
+check('MCP: 금지 표현은 세션 전제로 오인하지 않음', () => {
+  assert.strictEqual(detectSessionPremise('프로토콜 세션 전제 금지, server/discover 구현'), false);
+  assert.strictEqual(detectSessionPremise('initialize 핸드셰이크 후 호출'), true);
+});
+
+check('MCP: MCP 없는 구성은 해당 없음 표시', () => {
+  const layers = recommendLayers({ task: '짧은 시를 써 주는 글쓰기 도우미', io: '', constraints: '', platform: 'chatgpt' });
+  const project = { title: '시', task: '짧은 시를 써 주는 글쓰기 도우미', io: '', constraints: '개인정보 금지', platform: 'chatgpt', layers };
+  project.review = reviewProject(project);
+  assert(/사양 검토 해당 없음/.test(generateDoc(project, 'claude')));
+});
+
+check('MCP: LLM 검토 정규화에도 MCP 판정 부착', () => {
+  const layers = recommendLayers(sample);
+  const r = normalizeReview({ score: 90, verdict: '진행 가능', strengths: [], issues: [] }, { ...sample, layers });
+  assert(r.mcp && r.mcp.specVersion === '2026-07-28');
+});
+
+console.log('\nMCP 기준선:', MCP_SPEC_BASELINE.version, '확인일', MCP_SPEC_BASELINE.checkedAt);
+
 console.log('\n모든 테스트 통과: ' + passed + '개');

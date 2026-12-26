@@ -178,7 +178,10 @@ function recommendLayers(input, hint) {
   const mcp = services.length
     ? layer('MCP 서버 구성 (' + services.map(s => s.name).join(', ') + ')',
         '외부 시스템을 표준 프로토콜(MCP)로 연결해 도구가 일관된 방식으로 호출하게 합니다.',
-        services.map(s => s.mcp).concat(['서버별 허용 도구 목록을 최소 권한으로 제한']),
+        services.map(s => s.mcp).concat([
+          'MCP 사양 2026-07-28 stateless 기준: server/discover 구현, 요청별 _meta에 프로토콜 버전·클라이언트 기능 명시, 프로토콜 세션 전제 금지',
+          '서버별 허용 도구 목록을 최소 권한으로 제한하고, 서버 버전을 고정해 보안 권고 확인 상태를 기록',
+        ]),
         '연결 대상 서비스(' + services.map(s => s.name).join(', ') + ')를 표준 프로토콜로 노출해 도구 호출 방식을 통일합니다.')
     : layer('MCP 없음 (로컬 도구로 충분)',
         '외부 시스템 연동이 필요 없어 MCP 서버를 두지 않습니다. 필요해지면 그때 추가합니다.',
@@ -211,6 +214,114 @@ function recommendLayer(input, layerKey, hint) {
   picked.custom = false;
   picked.hint = hint || '';
   return picked;
+}
+
+
+/* ============================== MCP 현행 사양 검토 기준 ==============================
+ * 기준선(2026-12-26 확인): MCP 사양 2026-07-28이 현행(Current)이며 stateless 코어다.
+ * - initialize/notifications/initialized 핸드셰이크와 Mcp-Session-Id 프로토콜 세션 제거
+ * - 모든 요청이 _meta에 프로토콜 버전·클라이언트 기능을 실음
+ * - 서버는 server/discover를 반드시 구현 (클라이언트 호출은 선택)
+ * 출처: https://blog.modelcontextprotocol.io/posts/2026-07-28/
+ * 보안 권고 기준선: MCP 레퍼런스 서버 v2.7.0(2026-12-05, 권고 32건)과
+ * v2.8.0(2026-12-11) 수정 버전. 아래 최소 버전 미만은 알려진 권고에 해당할 수 있다.
+ * 버전을 확인할 수 없는 서버는 안전하다고 단정하지 않고 "확인 필요"로 표시한다. */
+const MCP_SPEC_BASELINE = {
+  version: '2026-07-28',
+  checkedAt: '2026-12-26',
+  source: 'https://blog.modelcontextprotocol.io/posts/2026-07-28/',
+  // 알려진 보안 수정 최소 버전 (레퍼런스 서버 기준선에서 확인된 것만)
+  knownFixedVersions: [
+    { match: /filesystem|파일\s*저장소/i, server: '@modelcontextprotocol/server-filesystem', minVersion: '2.4.3' },
+    { match: /fetch|search|웹/i, server: 'mcp-server-fetch', minVersion: '2026.12.11' },
+    { match: /memory/i, server: '@modelcontextprotocol/server-memory', minVersion: '2.2.3' },
+    { match: /everything/i, server: '@modelcontextprotocol/server-everything', minVersion: '2.4.1' },
+  ],
+};
+
+/** 구성 텍스트가 구 사양의 세션/핸드셰이크를 전제하는지 검사한다.
+ *  "세션 전제 금지" 같은 부정·금지 표현은 전제로 보지 않는다. */
+function detectSessionPremise(text) {
+  // "세션 전제 금지/없음/제거" 같은 부정 표현은 전제가 아니므로 먼저 지운다.
+  const t = String(text || '')
+    .replace(/[^\n]*(전제|세션|핸드셰이크|handshake|initialize)[^\n]*(금지|없음|제거|사용하지 않|두지 않)[^\n]*/gi, '');
+  const patterns = [
+    /Mcp-Session-Id/i,
+    /initialize\s*(핸드셰이크|교환|후|로|를|기반|단계|요청)/i,
+    /(핸드셰이크|handshake)\s*(후|로|를|기반|단계|완료)/i,
+    /프로토콜\s*세션\s*(유지|기반|전제|을|를|에서|으로)/,
+    /세션\s*(id|아이디)\s*(유지|기반|전제|으로|를|을)/i,
+    /세션을\s*(유지|전제|기반)/,
+    /notifications\/initialized/i,
+  ];
+  return patterns.some(re => re.test(t));
+}
+
+/** MCP 레이어 구성에 대한 현행 사양·보안 확인 상태 판정. */
+function mcpReview(project) {
+  const layers = (project && project.layers) || emptyLayers();
+  const mcp = layers.mcp || {};
+  const mcpText = [mcp.title || '', mcp.desc || '', ...(mcp.items || [])].join('\n');
+  const applies = !!mcpText.trim() && !/MCP 없음|사용하지 않/.test(mcpText);
+  const base = {
+    specVersion: MCP_SPEC_BASELINE.version,
+    checkedAt: MCP_SPEC_BASELINE.checkedAt,
+    source: MCP_SPEC_BASELINE.source,
+    applies,
+    stateless: applies ? '준수' : '해당 없음',
+    sessionPremise: false,
+    servers: [],
+  };
+  if (!applies) return base;
+
+  base.sessionPremise = detectSessionPremise(mcpText);
+  if (base.sessionPremise) base.stateless = '어긋남 (세션/핸드셰이크 전제)';
+
+  // 추천 서버 목록: MCP 항목에서 "… MCP 서버" 형태를 뽑고, 없으면 제목에서 추정
+  const names = [];
+  for (const item of (mcp.items || [])) {
+    const m = String(item).match(/^(.+?MCP 서버)/);
+    if (m && !names.includes(m[1])) names.push(m[1]);
+  }
+  if (!names.length && /MCP/.test(mcp.title || '')) names.push(mcp.title);
+  base.servers = names.map(name => {
+    const known = MCP_SPEC_BASELINE.knownFixedVersions.find(k => k.match.test(name));
+    // 구성에 버전이 고정돼 있지 않으므로 실제 사용 버전은 확인할 수 없다.
+    const pinned = String(mcpText).match(new RegExp(
+      name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '[^\\n]{0,20}?(\\d+\\.\\d+(?:\\.\\d+)?)'));
+    return {
+      name,
+      version: pinned ? pinned[1] : '확인 필요 (구성에 버전 미고정)',
+      security: known
+        ? '확인 필요 — 알려진 보안 수정 최소 버전 ' + known.server + ' ' + known.minVersion + ' 이상인지 확인'
+        : '확인 필요 — 보안 권고 확인 기록 없음',
+      checkedAt: MCP_SPEC_BASELINE.checkedAt,
+    };
+  });
+  return base;
+}
+
+/** 작업지시서·검토 화면 공용 MCP 검토 표시 줄. */
+function mcpReviewLines(m) {
+  if (!m || !m.applies)
+    return ['- MCP: 구성에 MCP 서버가 없어 사양 검토 해당 없음 (기준 사양 ' +
+      MCP_SPEC_BASELINE.version + ', 확인일 ' + MCP_SPEC_BASELINE.checkedAt + ')'];
+  const lines = [
+    '- MCP 적용 사양: ' + m.specVersion + ' (stateless 코어, 확인일 ' + m.checkedAt + ')',
+    '- stateless 준수 여부: ' + m.stateless +
+      (m.sessionPremise
+        ? ' — initialize 핸드셰이크/프로토콜 세션 전제는 현행 사양과 어긋남. server/discover와 요청별 _meta 방식으로 바꿀 것'
+        : ' — server/discover 구현과 요청별 _meta 명시를 전제로 함'),
+  ];
+  if (m.servers.length) {
+    lines.push('- 추천 서버 보안 확인 상태:');
+    m.servers.forEach(sv => lines.push(
+      '  - ' + sv.name + ' / 버전: ' + sv.version + ' / 보안: ' + sv.security +
+      ' (확인일 ' + sv.checkedAt + ')'));
+  } else {
+    lines.push('- 추천 서버 보안 확인 상태: 확인 필요 — 서버가 특정되지 않음 (확인일 ' + m.checkedAt + ')');
+  }
+  return lines;
 }
 
 /* ============================== 검토 엔진 ============================== */
@@ -279,13 +390,21 @@ function reviewProject(project) {
   if (/모든|전부|항상/.test(constraints) && constraints.length < 30)
     add('low', '제약이 지나치게 포괄적임', '예외와 우선순위를 적어 해석 여지를 줄이세요.');
 
+  const mcp = mcpReview(project);
+  if (mcp.applies && mcp.sessionPremise)
+    add('high', 'MCP 구성이 현행 사양과 어긋남 (세션/핸드셰이크 전제)',
+        'MCP 사양 ' + mcp.specVersion + '은 stateless입니다. initialize 핸드셰이크와 프로토콜 세션 전제를 제거하고 server/discover와 요청별 _meta 방식으로 바꾸세요.');
+  else if (mcp.applies)
+    strengths.push('MCP 구성이 현행 stateless 사양(' + mcp.specVersion + ') 기준을 따름');
+  // 서버 버전·보안 확인 필요 상태는 점수 감점이 아니라 MCP 확인 항목으로만 표시한다.
+
   const deduct = { high: 15, medium: 8, low: 4 };
   let score = 100 - issues.reduce((s, i) => s + (deduct[i.severity] || 0), 0);
   score = Math.max(0, Math.min(100, score));
   const verdict = score >= 85 ? '진행 가능' : score >= 60 ? '보완 후 진행' : '재구성 필요';
   const order = { high: 0, medium: 1, low: 2 };
   issues.sort((x, y) => order[x.severity] - order[y.severity]);
-  return { score, verdict, strengths, issues, reviewedAt: new Date().toISOString() };
+  return { score, verdict, strengths, issues, mcp, reviewedAt: new Date().toISOString() };
 }
 
 /* ============================== 작업지시서 생성 ============================== */
@@ -322,6 +441,7 @@ function reviewSection(project) {
     lines.push('- 보완 사항:');
     r.issues.forEach(i => lines.push('  - [' + i.severity + '] ' + i.title + ' → ' + i.suggestion));
   } else lines.push('- 보완 사항: 없음');
+  lines.push(...mcpReviewLines(r.mcp || mcpReview(project)));
   return lines.join('\n');
 }
 
@@ -433,12 +553,12 @@ function normalizeLayers(raw) {
   return out;
 }
 
-function normalizeReview(raw) {
+function normalizeReview(raw, project) {
   const score = Math.max(0, Math.min(100, Number(raw && raw.score) || 0));
   const verdict = ['진행 가능', '보완 후 진행', '재구성 필요'].includes(raw && raw.verdict)
     ? raw.verdict
     : (score >= 85 ? '진행 가능' : score >= 60 ? '보완 후 진행' : '재구성 필요');
-  return {
+  const out = {
     score,
     verdict,
     strengths: Array.isArray(raw && raw.strengths) ? raw.strengths.map(String) : [],
@@ -451,6 +571,17 @@ function normalizeReview(raw) {
       : [],
     reviewedAt: new Date().toISOString(),
   };
+  if (project) {
+    out.mcp = mcpReview(project);
+    if (out.mcp.applies && out.mcp.sessionPremise &&
+        !out.issues.some(i => /MCP/.test(i.title) && /사양|세션/.test(i.title)))
+      out.issues.unshift({
+        severity: 'high',
+        title: 'MCP 구성이 현행 사양과 어긋남 (세션/핸드셰이크 전제)',
+        suggestion: 'MCP 사양 ' + out.mcp.specVersion + '은 stateless입니다. server/discover와 요청별 _meta 방식으로 바꾸세요.',
+      });
+  }
+  return out;
 }
 
 function recommendPrompt(project, layerKey, hint) {
@@ -471,6 +602,9 @@ function recommendPrompt(project, layerKey, hint) {
     '레이어: llm(모델), harness(실행 환경·권한·검증), agent(역할·오케스트레이션),',
     'skill(재사용 절차), tool(실행 도구), mcp(외부 연결 서버), connect(계정·서비스 연결).',
     'MCP와 Connect는 서로 일치해야 합니다. 위험 작업에는 승인 절차를 포함하세요.',
+    'MCP를 쓴다면 현행 사양 2026-07-28 stateless 기준을 따르세요: initialize 핸드셰이크나',
+    '프로토콜 세션을 전제하지 말고, server/discover 구현과 요청별 _meta 명시를 포함하세요.',
+    '추천 MCP 서버는 버전을 고정하고 보안 권고 확인 상태를 적으세요. 확인 못 하면 확인 필요로 표시하세요.',
     '',
     '설명 없이 아래 JSON 형식으로만 답하세요:',
     '{"llm":{"title":"...","desc":"...","items":["..."],"rationale":"이 구성을 고른 근거"},',
@@ -483,6 +617,11 @@ function reviewPrompt(project) {
     '당신은 AI 에이전트 아키텍처 검토자입니다. 아래 구성을 엄격하게 검토하세요.',
     '누락, 레이어 간 불일치(MCP/Connect), 과도한 권한, 승인 절차 부재, 검증 방법 부재,',
     '보안 문제(자격 증명 노출)를 중심으로 보세요.',
+    'MCP 구성이 있으면 현행 사양 2026-07-28 stateless 준수 여부를 반드시 확인하세요:',
+    'initialize 핸드셰이크나 프로토콜 세션(Mcp-Session-Id)을 전제한 설계는 현행 사양과 어긋난다고',
+    '높음 심각도로 표시하고 server/discover와 요청별 _meta 방식을 제안하세요.',
+    '추천 MCP 서버의 버전이 고정되지 않았거나 보안 권고 확인 기록이 없으면 안전하다고 단정하지 말고',
+    '확인 필요로 표시하게 하세요.',
     '',
     '[작업 제목] ' + (project.title || ''),
     '[작업 내용] ' + (project.task || ''),
@@ -550,6 +689,7 @@ const AgentStudioCore = {
   analyzeTask, emptyLayer, emptyLayers,
   recommendLayers, recommendLayer,
   reviewProject, generateDoc, reviewSection, layerSection,
+  MCP_SPEC_BASELINE, mcpReview, mcpReviewLines, detectSessionPremise,
   extractJson, normalizeLayers, normalizeReview,
   recommendPrompt, reviewPrompt, callLLM,
 };
@@ -764,7 +904,10 @@ if (typeof document !== 'undefined') {
         ? '<h4>문제와 개선 제안</h4><ul class="issues">' + r.issues.map(i =>
             '<li><span class="sev ' + i.severity + '">' + (sevLabel[i.severity] || i.severity) + '</span>' +
             '<strong>' + esc(i.title) + '</strong><br><span class="muted">' + esc(i.suggestion) + '</span></li>').join('') + '</ul>'
-        : '<p class="ok-text">발견된 문제가 없습니다.</p>');
+        : '<p class="ok-text">발견된 문제가 없습니다.</p>') +
+      '<h4>MCP 사양·보안 확인</h4><ul class="plain">' +
+      mcpReviewLines(r.mcp || mcpReview(p)).map(l =>
+        '<li>' + esc(l.replace(/^- /, '').replace(/^  - /, '· ')) + '</li>').join('') + '</ul>';
   }
 
   function renderDoc(p) {
@@ -859,7 +1002,7 @@ if (typeof document !== 'undefined') {
     await withBusy(byokReady() ? 'LLM이 구성을 검토하는 중…' : '내장 규칙으로 검토하는 중…', async () => {
       if (byokReady()) {
         try {
-          p.review = normalizeReview(await callLLM(settings, reviewPrompt(p)));
+          p.review = normalizeReview(await callLLM(settings, reviewPrompt(p)), p);
           setStatus('LLM 검토가 완료됐습니다: ' + p.review.score + '점 · ' + p.review.verdict);
         } catch (e) {
           p.review = reviewProject(p);
