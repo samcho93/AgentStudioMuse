@@ -223,19 +223,23 @@ function recommendLayer(input, layerKey, hint) {
  * - 모든 요청이 _meta에 프로토콜 버전·클라이언트 기능을 실음
  * - 서버는 server/discover를 반드시 구현 (클라이언트 호출은 선택)
  * 출처: https://blog.modelcontextprotocol.io/posts/2026-07-28/
- * 보안 권고 기준선: MCP 레퍼런스 서버 v2.7.0(2026-12-05, 권고 32건)과
- * v2.8.0(2026-12-11) 수정 버전. 아래 최소 버전 미만은 알려진 권고에 해당할 수 있다.
+ * 보안 권고 기준선: MCP 레퍼런스 서버 v2.7.0(2026-12-05, 권고 32건),
+ * v2.8.0(2026-12-11), v2.9.0(2026-12-18), v2.10.0(2026-12-25) 수정 버전.
+ * 아래 최소 버전 미만은 알려진 권고에 해당할 수 있다.
  * 버전을 확인할 수 없는 서버는 안전하다고 단정하지 않고 "확인 필요"로 표시한다. */
 const MCP_SPEC_BASELINE = {
   version: '2026-07-28',
-  checkedAt: '2026-12-26',
+  checkedAt: '2026-12-28',
   source: 'https://blog.modelcontextprotocol.io/posts/2026-07-28/',
   // 알려진 보안 수정 최소 버전 (레퍼런스 서버 기준선에서 확인된 것만)
   knownFixedVersions: [
-    { match: /filesystem|파일\s*저장소/i, server: '@modelcontextprotocol/server-filesystem', minVersion: '2.4.3' },
+    { match: /filesystem|파일\s*저장소/i, server: '@modelcontextprotocol/server-filesystem', minVersion: '2.5.0' },
     { match: /fetch|search|웹/i, server: 'mcp-server-fetch', minVersion: '2026.12.11' },
     { match: /memory/i, server: '@modelcontextprotocol/server-memory', minVersion: '2.2.3' },
-    { match: /everything/i, server: '@modelcontextprotocol/server-everything', minVersion: '2.4.1' },
+    { match: /everything/i, server: '@modelcontextprotocol/server-everything', minVersion: '2.4.1',
+      note: '2.5.1은 공식 보안 수정 목록에 없어 확인 필요' },
+    { match: /git/i, server: 'mcp-server-git', minVersion: '2026.12.25',
+      note: 'Python 3.11+ 필요, 3.10에서는 취약한 구버전이 조용히 유지될 수 있음' },
   ],
 };
 
@@ -293,7 +297,8 @@ function mcpReview(project) {
       name,
       version: pinned ? pinned[1] : '확인 필요 (구성에 버전 미고정)',
       security: known
-        ? '확인 필요 — 알려진 보안 수정 최소 버전 ' + known.server + ' ' + known.minVersion + ' 이상인지 확인'
+        ? '확인 필요 — 알려진 보안 수정 최소 버전 ' + known.server + ' ' + known.minVersion + ' 이상인지 확인' +
+          (known.note ? ' (' + known.note + ')' : '')
         : '확인 필요 — 보안 권고 확인 기록 없음',
       checkedAt: MCP_SPEC_BASELINE.checkedAt,
     };
